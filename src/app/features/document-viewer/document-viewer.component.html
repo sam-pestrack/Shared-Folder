@@ -114,7 +114,8 @@
                 <span>{{ activeFolderFile()!.name }}</span>
               </div>
             </div>
-          } @else {
+          } @else if (!isPdfCanvasMode()) {
+            <!-- Zoom controls only affect the iframe viewer; on mobile (PDF.js canvas) use pinch-zoom -->
             <div class="viewer-controls">
               <div class="controls-left">
                 <button

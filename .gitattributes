@@ -1,0 +1,3 @@
+# Vendored minified PDF.js builds: never normalize line endings
+public/pdf.min.js -text
+public/pdf.worker.min.js -text
