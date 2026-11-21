@@ -266,7 +266,7 @@
 
       <div class="form-group">
         <label for="upload-desc">Description (Optional)</label>
-        <textarea id="upload-desc" formControlName="description" class="form-control" rows="2" placeholder="Enter a brief document description..."></textarea>
+        <textarea id="upload-desc" formControlName="description" class="form-control" rows="2" maxlength="1000" placeholder="Enter a brief document description..."></textarea>
       </div>
 
       <!-- Viewer Permissions Selection -->
@@ -346,7 +346,7 @@
     </div>
     <div class="form-group">
       <label for="edit-desc">Description</label>
-      <textarea id="edit-desc" formControlName="description" class="form-control" rows="3"></textarea>
+      <textarea id="edit-desc" formControlName="description" class="form-control" rows="3" maxlength="1000"></textarea>
     </div>
   </form>
   <div modal-footer>

@@ -108,14 +108,14 @@ export class ManageFilesComponent implements OnInit {
     {
       password: ['', [Validators.required, Validators.minLength(8)]],
       confirmPassword: ['', Validators.required],
-      description: [''],
+      description: ['', Validators.maxLength(1000)],
     },
     { validators: this.passwordMatchValidator }
   );
 
   editForm: FormGroup = this.fb.group({
     name: ['', Validators.required],
-    description: [''],
+    description: ['', Validators.maxLength(1000)],
   });
 
   changePasswordForm: FormGroup = this.fb.group({
@@ -380,7 +380,8 @@ export class ManageFilesComponent implements OnInit {
   }
 
   private executeFileUpload(file: File, password: string, displayName: string, isFolder: boolean): void {
-    this.fileService.uploadFile(file, password, displayName).subscribe({
+    const description = (this.uploadForm.get('description')?.value as string) || '';
+    this.fileService.uploadFile(file, password, displayName, description).subscribe({
       next: (uploadedFile) => {
         const selectedIds = this.uploadSelectedViewerIds();
         if (selectedIds.length > 0) {
@@ -427,8 +428,9 @@ export class ManageFilesComponent implements OnInit {
   onEditSave(): void {
     const file = this.editingFile();
     if (!file || this.editForm.invalid) return;
-    const { name } = this.editForm.value as { name: string; description: string };
-    this.fileService.updateFile(file.id, { name }).subscribe({
+    const { name, description } = this.editForm.value as { name: string; description: string };
+    // Empty description clears it on the server
+    this.fileService.updateFile(file.id, { name, description: description?.trim() || null }).subscribe({
       next: () => {
         this.toastService.success(`"${name}" metadata updated.`, 'File Updated');
         this.showEditModal.set(false);

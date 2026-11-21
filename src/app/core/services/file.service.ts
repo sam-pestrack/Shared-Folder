@@ -207,11 +207,12 @@ export class FileService {
 
   // ─── Upload ───────────────────────────────────────────────────────────────
 
-  public uploadFile(file: File, password: string, name?: string): Observable<FileItem> {
+  public uploadFile(file: File, password: string, name?: string, description?: string): Observable<FileItem> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('password', password);
     if (name) formData.append('name', name);
+    if (description?.trim()) formData.append('description', description.trim());
 
     return this.http
       .post<FileResponse>(`${this.apiUrl}/files`, formData, { withCredentials: true })
@@ -227,7 +228,7 @@ export class FileService {
 
   // ─── Update (rename) ──────────────────────────────────────────────────────
 
-  public updateFile(id: string, updates: { name: string }): Observable<FileItem> {
+  public updateFile(id: string, updates: { name: string; description?: string | null }): Observable<FileItem> {
     return this.http
       .patch<FileResponse>(`${this.apiUrl}/files/${id}`, updates, { withCredentials: true })
       .pipe(

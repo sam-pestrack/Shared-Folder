@@ -4,6 +4,7 @@ export type FileType = 'PDF' | 'DOCX' | 'XLSX' | 'PPTX' | 'TXT' | 'ZIP';
 export interface ApiFile {
   id: string;
   name: string;
+  description?: string | null;
   mimeType: string;
   size: number;
   uploadedBy: string; // user ID string from backend
@@ -40,6 +41,7 @@ export function mapApiFile(apiFile: ApiFile): FileItem {
     id: apiFile.id,
     name: apiFile.name,
     originalName: apiFile.name,
+    description: apiFile.description ?? undefined,
     type,
     mimeType: apiFile.mimeType,
     size: apiFile.size,
