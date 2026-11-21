@@ -1,196 +1,213 @@
-# 📁 Company File Hub — Sotaico Shared Folder
+# Company File Hub — Frontend
 
-نظام إدارة ومشاركة الملفات والمستندات الداخلي لشركة **Sotaico**، مبني بأحدث إصدارات **Angular (Standalone Architecture)** لتوفير بيئة عمل آمنة، سريعة وسهلة الاستخدام لإدارة الملفات والتحكم بالصلاحيات وتتبع الأنشطة.
+Internal document sharing portal for **Sotaico Pest Control**, built with **Angular 21 (standalone components)**. Admins upload password-protected files and grant access to specific viewers; viewers unlock and read documents in a protected in-browser viewer. Every action is recorded in an audit log.
 
----
-
-## 📑 جدول المحتويات / Table of Contents
-
-- [نظرة عامة (Overview)](#-نظرة-عامة-overview)
-- [المميزات الرئيسية (Key Features)](#-المميزات-الرئيسية-key-features)
-- [التقنيات المستخدمة (Tech Stack)](#-التقنيات-المستخدمة-tech-stack)
-- [هيكلية المشروع (Project Architecture)](#-هيكلية-المشروع-project-architecture)
-- [متطلبات التشغيل والتثبيت (Getting Started)](#-متطلبات-التشغيل-والتثبيت-getting-started)
-- [إعدادات البيئة (Environment Configuration)](#-إعدادات-البيئة-environment-configuration)
-- [الأوامر المتاحة (Available Scripts)](#-الأوامر-المتاحة-available-scripts)
-- [التكامل مع الـ Backend (API & Security)](#-التكامل-مع-الـ-backend-api--security)
-- [دليل المساهمة وسير العمل (Git Workflow)](#-دليل-المساهمة-وسير-العمل-git-workflow)
+The backend lives in a separate repository (Node.js / Express / Prisma / MySQL).
 
 ---
 
-## 🌟 نظرة عامة (Overview)
+## Table of Contents
 
-تم تصميم **Company File Hub** ليكون المنصة المركزية لتبادل المستندات والملفات داخل المؤسسة مع ضمان أعلى معايير الأمان والخصوصية:
-- **تحكم صارم في الصلاحيات (RBAC):** فصل كامل بين واجهات وصلاحيات الإدارة (`Admin`) والمستخدمين (`Viewer`).
-- **حماية المستندات بكلمات مرور:** إمكانية تعيين كلمة مرور لأي ملف حساس قبل السماح بتحميله أو معاينته.
-- **معاينة المستندات داخل المتصفح مباشرة:** دعم فتح ملفات PDF، الصور، ملفات الأكواد والنصوص، بالإضافة إلى استعراض محتويات ملفات الأرشيف المضغوطة (`.zip`).
-- **سجل تدقيق شامل (Audit Logs):** رصد وتوثيق كل عملية تحميل، عرض، إضافة، أو حذف تتم على النظام.
-
----
-
-## 🚀 المميزات الرئيسية (Key Features)
-
-### 1. المصادقة والأمان (Authentication & Security)
-- تسجيل دخول آمن باستخدام **JWT Authentication**.
-- تجديد الجلسة واستعادتها تلقائياً عند إعادة تحميل الصفحة (`Session Initializer`).
-- مسارات محمية باستخدام **Angular Route Guards** (`authGuard`, `adminGuard`, `dashboardGuard`).
-- استخدام **HTTP Interceptor** لإرفاق توكن المصادقة تلقائياً ومعالجة أخطاء الصلاحيات (`401 / 403`).
-
-### 2. إدارة الملفات المتقدمة (Admin File Management)
-- رفع الملفات مع خيارات تحديد التصنيف، الوسوم (Tags)، وكلمة مرور اختيارية.
-- التحكم بحالة الملفات (تفعيل/تعطيل، إتاحة التحميل والمعاينة).
-- بحث وتصفية متعددة المستويات حسب القسم، النوع، أو التاريخ.
-- إجراءات مجمعة (Bulk Actions) مثل الحذف أو التنزيل الجماعي.
-
-### 3. بوابة الملفات المشتركة (Shared Files Portal)
-- واجهة سلسة للموظفين لاستعراض الملفات المصرح لهم بها فقط.
-- نافذة مخصصة لإدخال كلمة المرور للملفات المحمية (`FilePasswordModal`).
-- تنزيل فوري للملفات المصرح بها.
-
-### 4. مستعرض المستندات المتقدم (Document Viewer)
-- معاينة حية داخل المتصفح دون الحاجة لتنزيل الملف مسبقاً.
-- دعم مستندات **PDF** وصور عالية الدقة مع أدوات تحكم (Zoom In/Out, Rotate, Reset).
-- دعم فك واستعراض محتويات الأرشيف المضغوط **ZIP Archives** في المتصفح باستخدام مكتبة `JSZip`.
-- معاينة النصوص والأكواد بترميز منسق وسهل القراءة.
-
-### 5. إدارة المستخدمين (User Management)
-- إضافة مستخدمين جدد وتعديل بياناتهم.
-- تعيين وتغيير الأدوار (`Admin` / `Viewer`).
-- تفعيل أو تعطيل حسابات المستخدمين بضغطة زر.
-
-### 6. سجل الأنشطة والتدقيق (Activity & Audit Logs)
-- سجل زمني مفصل لكل إجراء يتم في النظام (من قام بماذا ومتى).
-- فلاتر مخصصة حسب التاريخ، نوع الإجراء (Upload, Download, View, Delete)، والمستخدم.
-- مؤشرات بصرية لحالة الإجراءات لسهولة المتابعة الرقابية.
-
-### 7. لوحة الإحصائيات (Dashboard)
-- إحصائيات سريعة لحجم الملفات، أحدث الإضافات، والعمليات الأكثر نشاطاً.
-- وصول سريع لأهم الملفات والمستندات المستخدمة حديثاً.
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Environment Configuration](#environment-configuration)
+- [Available Scripts](#available-scripts)
+- [Backend Integration](#backend-integration)
+- [Deployment (Render Static Site)](#deployment-render-static-site)
+- [Git Workflow](#git-workflow)
 
 ---
 
-## 🛠 التقنيات المستخدمة (Tech Stack)
+## Overview
 
-| التقنية / المكتبة | الغرض |
-| :--- | :--- |
-| **Angular 21** | إطار العمل الأساسي مع معمارية Standalone Components |
-| **TypeScript 5.9** | لغة البرمجة الأساسية بنظام نمطي صارم (Strict Typing) |
-| **RxJS** | إدارة العمليات غير المتزامنة والتدفقات البرمجية (Reactive Streams) |
-| **@lucide/angular** | حزمة أيقونات عصرية وخفيفة الوزن لواجهات النظام |
-| **JSZip** | قراءة وفحص ملفات الأرشيف المضغوطة (.zip) داخل المتصفح |
-| **SCSS / CSS Modern Layouts** | تصميم مخصص واجهات وتجربة مستخدم عصرية ومتجاوبة (Responsive) |
-| **Vitest** | بيئة الاختبارات الأحادية فائقة السرعة |
+- **Role-based access (RBAC):** separate experiences for `ADMIN` and `VIEWER` accounts.
+- **Password-protected files:** every file has its own password; viewers must unlock a file before viewing it.
+- **Per-user access grants:** viewers only see files an admin has explicitly assigned to them, for a limited time.
+- **In-browser viewer:** PDFs, images, text files, and the contents of ZIP archives are viewed without downloading.
+- **Audit logs:** logins, uploads, unlock attempts, file access, and admin changes are recorded.
 
 ---
 
-## 📂 هيكلية المشروع (Project Architecture)
+## Key Features
 
-```
+### Authentication & Session
+- Username/password login with a short-lived **JWT access token** kept in memory only.
+- **HttpOnly refresh cookie** restores the session on page reload (`session-initializer.ts`).
+- Route guards: `authGuard`, `adminGuard`, `dashboardGuard`.
+- `authInterceptor` attaches the bearer token and transparently refreshes it on `401`.
+
+### File Management (Admin)
+- Upload single files or whole folders (folders are zipped in the browser before upload).
+- Set a display name, optional description, and a file password on upload.
+- Assign viewers during upload or later, with an access expiry.
+- Rename, edit the description, change the password, revoke access, or delete files.
+- Search by file name or description.
+
+### Shared Files (Viewer)
+- Lists only the files currently assigned to the signed-in viewer.
+- Password modal (`FilePasswordModal`) unlocks a file for 15 minutes; after that the password is requested again.
+
+### Document Viewer
+- **Desktop:** PDFs open in the browser's built-in viewer.
+- **Mobile:** PDFs are rendered page by page with **PDF.js** (`public/pdf.min.js`, `public/pdf.worker.min.js`), lazily as you scroll, fitted to the screen width.
+- ZIP archives are opened with **JSZip**; PDFs, images, and text files inside can be previewed.
+- The file id is passed through router state, so it never appears in the URL.
+- Viewer protections: forensic watermark (username + date/time), blocked copy/print/save shortcuts, and a privacy curtain when the window loses focus (desktop).
+
+### User Management (Admin)
+- Create users, edit details, change roles, reset passwords, and activate/deactivate accounts.
+
+### Activity Logs (Admin)
+- Chronological audit trail with text search and filters by action and result.
+
+### Dashboard (Admin)
+- Summary cards and recent files/activity.
+
+### Installable App (PWA)
+- `manifest.webmanifest` + `sw.js` make the site installable on phones.
+- An install banner appears on mobile: a native **Install** button on Android/Chrome, and "Share → Add to Home Screen" steps on iOS. Dismissing it hides it for 7 days.
+- The service worker does **not** cache anything, so protected content is always fetched fresh.
+
+---
+
+## Tech Stack
+
+| Technology | Purpose |
+|---|---|
+| **Angular 21** | Framework (standalone components, signals, new control flow) |
+| **TypeScript 5.9** | Strictly typed application code |
+| **RxJS** | HTTP and async streams |
+| **@lucide/angular** | Icons |
+| **PDF.js 3.11.174** | Mobile PDF rendering (vendored in `public/`) |
+| **JSZip** | Reading ZIP archives in the browser and zipping folder uploads |
+| **SCSS** | Component and global styles |
+| **Vitest** | Unit tests |
+
+---
+
+## Project Structure
+
+```text
 frontend/
-├── public/                     # الأصول الثابتة والشعارات (Logos, Favicons)
+├── public/                         # Static assets served as-is
+│   ├── pdf.min.js, pdf.worker.min.js   # PDF.js (do not edit; see .gitattributes)
+│   ├── manifest.webmanifest, sw.js     # PWA
+│   └── icons, logo
 ├── src/
 │   ├── app/
-│   │   ├── core/               # الخدمات الأساسية والمشتركة لكامل التطبيق
-│   │   │   ├── interceptors/   # Auth HTTP Interceptor
-│   │   │   ├── mock-data/      # بيانات تجريبية للتطوير المستقل
-│   │   │   ├── models/         # واجهات وأنواع البيانات (TypeScript Interfaces)
-│   │   │   └── services/       # خدمات الـ API (Auth, Files, Users, Audit, Dashboard)
-│   │   ├── features/           # صفحات وميزات النظام
-│   │   │   ├── admin/          # صفحات الإدارة (Files, Users, Activity Logs)
-│   │   │   ├── auth/           # صفحة تسجيل الدخول (Login)
-│   │   │   ├── dashboard/      # لوحة التحكم والإحصائيات
-│   │   │   ├── document-viewer/# مستعرض المستندات المتقدم
-│   │   │   └── files/          # الملفات المشتركة ونوافذ الحماية
-│   │   ├── guards/             # حراس المسارات (Route Guards)
-│   │   ├── layouts/            # الهياكل التخطيطية (Main Layout)
-│   │   └── shared/             # المكونات والعناصر القابلة لإعادة الاستخدام (Sidebar, Topbar, Icons)
-│   ├── environments/           # ملفات إعدادات البيئات (Dev & Prod)
-│   ├── styles.scss             # الأنماط والتنسيقات العامة
-│   └── main.ts                 # نقطة الانطلاق الرئيسية لتطبيق Angular
-├── angular.json                # إعدادات مشروع Angular CLI
-├── package.json                # التبعيات وحزم المشروع
-└── README.md                   # توثيق المشروع
+│   │   ├── core/
+│   │   │   ├── interceptors/       # authInterceptor
+│   │   │   ├── models/             # TypeScript interfaces and API mappers
+│   │   │   └── services/           # Auth, Files, Users, Audit logs, Dashboard, Toast
+│   │   ├── features/
+│   │   │   ├── admin/              # Manage files, manage users, activity logs
+│   │   │   ├── auth/               # Login
+│   │   │   ├── dashboard/          # Admin dashboard
+│   │   │   ├── document-viewer/    # Protected document viewer
+│   │   │   └── files/              # Shared files list + password modal
+│   │   ├── guards/                 # Route guards
+│   │   ├── layouts/                # Main layout (sidebar + topbar)
+│   │   └── shared/                 # Reusable components and pipes (incl. install-prompt)
+│   ├── environments/               # development / production API settings
+│   ├── index.html
+│   ├── main.ts
+│   └── styles.scss
+├── angular.json
+└── package.json
 ```
 
 ---
 
-## 💻 متطلبات التشغيل والتثبيت (Getting Started)
+## Getting Started
 
-### المتطلبات الأساسية (Prerequisites)
-- تثبيت **Node.js** (الإصدار 20+ أو 22+ الموصى به للاستقرار LTS).
-- مدير الحزم **npm** أو **pnpm**.
-- بيئة تشغيل الـ Backend الخاصة بالنظام (أو استخدام الـ Mock data المدمجة عند التطوير المستقل).
+### Prerequisites
+- **Node.js** 22 LTS (or 20+)
+- **npm**
+- The backend running locally on `http://localhost:3000` (see the backend README)
 
-### خطوات التثبيت والتشغيل
+### Install and run
 
-1. **استنساخ المستودع (Clone Repository):**
-   ```bash
-   git clone <repository-url>
-   cd frontend
-   ```
-
-2. **تثبيت التبعيات (Install Dependencies):**
-   ```bash
-   npm install
-   ```
-
-3. **تشغيل خادم التطوير (Run Development Server):**
-   ```bash
-   npm start
-   # أو
-   ng serve
-   ```
-
-4. **فتح التطبيق:**
-   توجه في المتصفح إلى: `http://localhost:4200/`
-
----
-
-## ⚙️ إعدادات البيئة (Environment Configuration)
-
-يمكن ضبط عنوان الـ API الخاص بالخادم في ملفات الإعدادات:
-- للتطوير المحلي: `src/environments/environment.development.ts`
-- للإنتاج: `src/environments/environment.ts`
-
-```typescript
-export const environment = {
-  production: false,
-  apiUrl: 'http://localhost:3000/api/v1',
-};
+```bash
+git clone <repository-url>
+cd frontend
+npm install
+npm start
 ```
 
----
-
-## 📜 الأوامر المتاحة (Available Scripts)
-
-- `npm start`: تشغيل خادم التطوير المحلي مع خاصية Hot-Reload.
-- `npm run build`: تجميع وبناء المشروع للإنتاج وإنتاج ملفات `dist/`.
-- `npm run watch`: بناء المشروع في وضع المراقبة (Development Watch mode).
-- `npm test`: تشغيل اختبارات الوحدة باستخدام `Vitest`.
+Open `http://localhost:4200/`.
 
 ---
 
-## 🔒 التكامل مع الـ Backend (API & Security)
+## Environment Configuration
 
-يتواصل التطبيق مع خادم الـ API عبر المسارات القياسية التالية:
-- `POST /auth/login`: تسجيل الدخول والحصول على رمز JWT.
-- `GET /auth/me`: استرجاع بيانات المستخدم الحالي.
-- `GET /files`, `POST /files/upload`, `DELETE /files/:id`: إدارة الملفات ورفعها.
-- `POST /files/:id/verify-password`: التحقق من كلمة مرور الملف لفك قفله.
-- `GET /users`, `POST /users`, `PATCH /users/:id`: إدارة المستخدمين والصلاحيات.
-- `GET /audit-logs`: استرجاع سجلات التدقيق والأنشطة.
-- `GET /dashboard/stats`: إحصائيات لوحة التحكم.
+| File | Used by | `apiUrl` |
+|---|---|---|
+| `src/environments/environment.development.ts` | `npm start` (development) | `http://localhost:3000/api` |
+| `src/environments/environment.prod.ts` | `npm run build` (production) | `/api` |
+| `src/environments/environment.ts` | Default, replaced at build time by the files above | `http://localhost:3000/api` |
 
-> **ملاحظة أمان:** يتم تلقائياً تمرير رأس التوثيق `Authorization: Bearer <token>` مع كل استدعاء HTTP عبر `authInterceptor`.
+In production the frontend calls `/api` on its **own domain**, and the hosting platform proxies it to the backend (see [Deployment](#deployment-render-static-site)). This keeps the refresh cookie first-party, which iOS Safari requires.
+
+When running locally, the backend's `CORS_ORIGINS` must include `http://localhost:4200`.
 
 ---
 
-## 🌿 سير العمل في Git (Git Workflow)
+## Available Scripts
 
-1. يتم تطوير الميزات على الفروع المخصصة (مثل فرع `shahd`).
-2. كتابة رسائل التعديل باتباع مواصفات **Conventional Commits**:
-   - `feat(...)`: ميزة جديدة.
-   - `refactor(...)`: إعادة تنظيم وتحسين بنية الكود.
-   - `chore(...)`: تحديث إعدادات أو حزم.
-   - `docs(...)`: توثيق وملفات الشرح.
-3. دمج التعديلات في فرع `main` بعد التحقق من نجاح الـ Build والاختبارات.
+| Command | Description |
+|---|---|
+| `npm start` | Development server with live reload |
+| `npm run build` | Production build into `dist/company-file-hub/browser` |
+| `npm run watch` | Development build in watch mode |
+| `npm test` | Unit tests (Vitest) |
+
+---
+
+## Backend Integration
+
+All paths are relative to `apiUrl`.
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `PATCH /auth/change-password` |
+| Files | `GET /files`, `GET /files/:id`, `POST /files` (multipart upload), `PATCH /files/:id`, `DELETE /files/:id`, `PUT /files/:id/password` |
+| Unlock & content | `POST /files/:id/verify-password` → unlock token; `GET /files/:id/content` with header `X-File-Unlock-Token` |
+| Access grants | `GET /files/:id/access`, `POST /files/:id/access`, `DELETE /files/:id/access/:userId` |
+| Users | `GET /users`, `GET /users/:id`, `POST /users`, `PATCH /users/:id`, `PATCH /users/:id/status`, `POST /users/:id/reset-password` |
+| Audit logs | `GET /admin/audit-logs` |
+
+> **Security:** the access token is never stored in `localStorage`/`sessionStorage`; it lives in memory and is refreshed through the HttpOnly cookie. File unlock tokens are also kept in memory only.
+
+---
+
+## Deployment (Render Static Site)
+
+| Setting | Value |
+|---|---|
+| Build Command | `npm install && npm run build` |
+| Publish Directory | `dist/company-file-hub/browser` |
+
+**Redirects/Rewrites** (order matters — `/api/*` must be first):
+
+| # | Source | Destination | Action |
+|---|---|---|---|
+| 1 | `/api/*` | `https://share-folder-backend.onrender.com/api/*` | Rewrite |
+| 2 | `/*` | `/index.html` | Rewrite |
+
+Both rules must be **Rewrite**, not Redirect. After changing `public/` assets, use **Clear build cache & deploy**.
+
+---
+
+## Git Workflow
+
+1. Develop on a feature branch (e.g. `shahd`).
+2. Use **Conventional Commits**:
+   - `feat(...)`: new feature
+   - `fix(...)`: bug fix
+   - `refactor(...)`: code restructuring without behavior change
+   - `chore(...)`: tooling, dependencies, cleanup
+   - `docs(...)`: documentation
+3. Merge into `main` after the build and tests pass.
