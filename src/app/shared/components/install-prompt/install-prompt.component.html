@@ -1,0 +1,35 @@
+@if (visible()) {
+  <div class="install-banner" role="dialog" aria-labelledby="install-title" aria-describedby="install-desc">
+    <img src="icon-192.png" alt="" class="install-app-icon" width="44" height="44" />
+
+    <div class="install-body">
+      <p id="install-title" class="install-title">Install Shared Folder</p>
+
+      @if (platform() === 'android') {
+        <p id="install-desc" class="install-desc">Add the app to your home screen for faster access.</p>
+        <div class="install-actions">
+          <button type="button" class="install-btn install-btn--primary" (click)="install()">
+            <app-icon name="download" [size]="15"></app-icon>
+            Install
+          </button>
+          <button type="button" class="install-btn install-btn--ghost" (click)="dismiss()">Not now</button>
+        </div>
+      } @else {
+        <p id="install-desc" class="install-desc">
+          Tap
+          <span class="ios-share-icon" aria-label="Share">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" /><path d="m8 7 4-4 4 4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+            </svg>
+          </span>
+          <strong>Share</strong>, then <strong>Add to Home Screen</strong>.
+        </p>
+      }
+    </div>
+
+    <button type="button" class="install-close" (click)="dismiss()" aria-label="Dismiss install suggestion">
+      <app-icon name="x" [size]="16"></app-icon>
+    </button>
+  </div>
+}

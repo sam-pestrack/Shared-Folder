@@ -1,0 +1,119 @@
+.install-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 1900; // below toasts (2000)
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 14px 12px 14px 14px;
+  background: var(--cfh-surface, #fff);
+  color: var(--cfh-text-main, #1f2937);
+  border: 1px solid var(--cfh-border, #e5e7eb);
+  border-radius: var(--cfh-radius-lg, 12px);
+  box-shadow: var(--cfh-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.15));
+  font-family: var(--cfh-font-family, inherit);
+  animation: install-slide-up 0.25s ease-out;
+}
+
+.install-app-icon {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.install-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-title {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.install-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--cfh-text-secondary, #6b7280);
+
+  strong {
+    color: var(--cfh-text-main, #1f2937);
+    font-weight: 600;
+  }
+}
+
+.ios-share-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+  color: var(--cfh-primary-blue, #2563eb);
+}
+
+.install-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--cfh-radius-md, 8px);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+
+  &--primary {
+    background: var(--cfh-primary-green, #16a34a);
+    color: #fff;
+  }
+
+  &--ghost {
+    background: transparent;
+    color: var(--cfh-text-secondary, #6b7280);
+    border-color: var(--cfh-border, #e5e7eb);
+  }
+}
+
+.install-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -4px 0 0;
+  border: none;
+  background: transparent;
+  color: var(--cfh-text-muted, #9ca3af);
+  border-radius: var(--cfh-radius-full, 999px);
+  cursor: pointer;
+}
+
+@keyframes install-slide-up {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-banner {
+    animation: none;
+  }
+}

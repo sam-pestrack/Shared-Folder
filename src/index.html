@@ -18,6 +18,13 @@
     <meta name="theme-color" content="#1a1d2e" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <script>
+      // Capture the Android/Chrome install prompt early (it can fire before Angular boots).
+      // InstallPromptComponent reads window.__installPromptEvent and shows our own banner.
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__installPromptEvent = e;
+        window.dispatchEvent(new Event('installpromptready'));
+      });
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/sw.js').catch(err => {
