@@ -626,6 +626,13 @@
     font-weight: 500;
     letter-spacing: 0.04em;
   }
+
+  .wm-identity {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -913,12 +920,23 @@
   padding: 12px 0;
   overflow-x: hidden;
 
-  .pdf-page-canvas {
-    max-width: 100%;
-    height: auto !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-    border-radius: 4px;
-    background-color: #ffffff;
+  .pdf-canvas-pages {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+
+    // Canvases are created from JS, so they don't carry Angular's encapsulation attribute
+    ::ng-deep .pdf-page-canvas {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      border-radius: 4px;
+      background-color: #ffffff;
+    }
   }
 
   .pdf-canvas-loading {

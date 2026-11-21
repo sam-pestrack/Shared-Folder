@@ -38,7 +38,8 @@ export const routes: Routes = [
         title: 'Shared Folder - Sotaico Pest Control',
       },
       {
-        path: 'document-viewer/:id',
+        // File id is passed via navigation state (not in the URL) — see FileService.openViewer()
+        path: 'document-viewer',
         loadComponent: () =>
           import('./features/document-viewer/document-viewer.component').then(
             (m) => m.DocumentViewerComponent

@@ -157,7 +157,7 @@ export class SharedFilesComponent implements OnInit {
 
   onViewFile(file: FileItem): void {
     if (this.isAdmin() || this.fileService.isFileUnlocked(file.id)) {
-      this.router.navigate(['/document-viewer', file.id]);
+      this.openViewer(file.id);
     } else {
       this.selectedFile.set(file);
       this.showPasswordModal.set(true);
@@ -166,7 +166,13 @@ export class SharedFilesComponent implements OnInit {
 
   onFileUnlocked(fileId: string): void {
     this.showPasswordModal.set(false);
-    this.router.navigate(['/document-viewer', fileId]);
+    this.openViewer(fileId);
+  }
+
+  private openViewer(fileId: string): void {
+    this.router.navigate(['/document-viewer'], {
+      state: { [FileService.VIEWER_STATE_KEY]: fileId },
+    });
   }
 
   confirmDelete(file: FileItem): void {

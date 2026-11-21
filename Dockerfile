@@ -25,8 +25,11 @@ FROM nginx:alpine
 # Default PORT fallback for local execution (Railway overrides this with $PORT)
 ENV PORT=80
 
-# Restrict envsubst to PORT so Nginx variables ($uri, $host, etc.) are preserved
-ENV NGINX_ENVSUBST_FILTER="PORT"
+# Backend origin that nginx proxies /api/* to (no trailing slash, no path). Override in Render env if needed.
+ENV BACKEND_URL=https://share-folder-backend.onrender.com
+
+# Restrict envsubst to PORT and BACKEND_URL so Nginx variables ($uri, $host, etc.) are preserved
+ENV NGINX_ENVSUBST_FILTER="^(PORT|BACKEND_URL)$"
 
 # Clean default Nginx html content
 RUN rm -rf /usr/share/nginx/html/*

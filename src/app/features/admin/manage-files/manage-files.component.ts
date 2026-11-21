@@ -466,7 +466,7 @@ export class ManageFilesComponent implements OnInit {
 
   onView(file: FileItem): void {
     if (this.authService.isAdmin() || this.fileService.isFileUnlocked(file.id)) {
-      this.router.navigate(['/document-viewer', file.id]);
+      this.openViewer(file.id);
     } else {
       this.viewTarget.set(file);
       this.showViewModal.set(true);
@@ -475,7 +475,13 @@ export class ManageFilesComponent implements OnInit {
 
   onViewUnlocked(fileId: string): void {
     this.showViewModal.set(false);
-    this.router.navigate(['/document-viewer', fileId]);
+    this.openViewer(fileId);
+  }
+
+  private openViewer(fileId: string): void {
+    this.router.navigate(['/document-viewer'], {
+      state: { [FileService.VIEWER_STATE_KEY]: fileId },
+    });
   }
 
   confirmDelete(file: FileItem): void {

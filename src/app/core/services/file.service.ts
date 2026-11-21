@@ -59,8 +59,8 @@ export class FileService {
   private readonly filesSignal = signal<FileItem[]>([]);
   public readonly files = this.filesSignal.asReadonly();
 
-  // In-memory unlock tokens keyed by fileId
-  private readonly unlockTokens = new Map<string, string>();
+  // In-memory unlock tokens keyed by fileId (with expiry so stale tokens are dropped)
+  private readonly unlockTokens = new Map<string, { token: string; expiresAt: number }>();
 
   // Track which file IDs are unlocked (token exists in memory)
   private readonly unlockedFileIdsSignal = signal<Set<string>>(new Set());
@@ -113,11 +113,44 @@ export class FileService {
   // ─── Unlock token management ──────────────────────────────────────────────
 
   public isFileUnlocked(id: string): boolean {
-    return this.unlockTokens.has(id);
+    return this.getUnlockToken(id) !== null;
   }
 
   public getUnlockToken(id: string): string | null {
-    return this.unlockTokens.get(id) ?? null;
+    const entry = this.unlockTokens.get(id);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      this.lockFile(id);
+      return null;
+    }
+    return entry.token;
+  }
+
+  /** Forget the unlock token for a file (expired or rejected by the server). */
+  public lockFile(id: string): void {
+    this.unlockTokens.delete(id);
+    this.unlockedFileIdsSignal.update((set) => {
+      if (!set.has(id)) return set;
+      const next = new Set(set);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  /** Expiry from the JWT `exp` claim, falling back to the server-reported lifetime. */
+  private computeUnlockExpiry(token: string, expiresInSeconds?: number): number {
+    // 30s safety margin so we never send a token that expires in transit
+    const marginMs = 30_000;
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (typeof payload.exp === 'number') {
+        return payload.exp * 1000 - marginMs;
+      }
+    } catch {
+      // fall through
+    }
+    const seconds = typeof expiresInSeconds === 'number' && expiresInSeconds > 0 ? expiresInSeconds : 15 * 60;
+    return Date.now() + seconds * 1000 - marginMs;
   }
 
   // ─── Password verification ────────────────────────────────────────────────
@@ -132,7 +165,10 @@ export class FileService {
       .pipe(
         tap((res) => {
           // Store the unlock token in memory only
-          this.unlockTokens.set(id, res.data.unlockToken);
+          this.unlockTokens.set(id, {
+            token: res.data.unlockToken,
+            expiresAt: this.computeUnlockExpiry(res.data.unlockToken, res.data.expiresInSeconds),
+          });
           this.unlockedFileIdsSignal.update((set) => {
             const next = new Set(set);
             next.add(id);
@@ -145,6 +181,9 @@ export class FileService {
   }
 
   // ─── File content (streaming) ─────────────────────────────────────────────
+
+  /** Key used to carry the file id in router navigation state (keeps it out of the URL). */
+  public static readonly VIEWER_STATE_KEY = 'viewerFileId';
 
   public getFileContentUrl(id: string): string {
     return `${this.apiUrl}/files/${id}/content?inline=true`;
@@ -211,12 +250,7 @@ export class FileService {
       .pipe(
         tap(() => {
           this.filesSignal.update((current) => current.filter((f) => f.id !== id));
-          this.unlockTokens.delete(id);
-          this.unlockedFileIdsSignal.update((set) => {
-            const next = new Set(set);
-            next.delete(id);
-            return next;
-          });
+          this.lockFile(id);
         }),
         map(() => void 0),
         catchError((err) => throwError(() => err))

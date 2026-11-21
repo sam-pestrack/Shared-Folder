@@ -1,6 +1,6 @@
 import { Component, OnInit, OnDestroy, HostListener, computed, inject, signal, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { HttpErrorResponse } from '@angular/common/http';
 import JSZip from 'jszip';
@@ -11,6 +11,12 @@ import { FileIconComponent } from '../../shared/components/file-icon/file-icon.c
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { FileSizePipe } from '../../shared/pipes/file-size.pipe';
+
+/** Max canvas area in pixels; iOS Safari fails to draw larger canvases. */
+const MAX_CANVAS_PIXELS = 16_000_000;
+
+/** Largest single ZIP entry we will decompress in the browser (guards against zip bombs / OOM on phones). */
+const MAX_ZIP_ENTRY_PREVIEW_BYTES = 50 * 1024 * 1024;
 
 export interface FolderFileItem {
   name: string;
@@ -37,7 +43,6 @@ export interface FolderFileItem {
   styleUrl: './document-viewer.component.scss',
 })
 export class DocumentViewerComponent implements OnInit, OnDestroy {
-  private readonly route = inject(ActivatedRoute);
   private readonly fileService = inject(FileService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
@@ -57,6 +62,19 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   readonly isTouching = signal(false);
   readonly isIdle = signal(false);
   readonly watermarkItems = Array(28).fill(0);
+  /** Forensic watermark text: identifies who viewed the document and when (traces leaked screenshots). */
+  readonly watermarkIdentity = computed(() => {
+    const user = this.currentUser();
+    const who = user ? `@${user.username}` : '';
+    const when = new Date().toLocaleString('en-GB', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `${who} · ${when}`;
+  });
 
   private idleTimer: any = null;
   private readonly isTouchDevice =
@@ -100,8 +118,15 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   private rawBlobUrl: string | null = null;
   private rawActiveBlobUrl: string | null = null;
 
+  // PDF.js canvas rendering state
+  private pdfDoc: any = null;
+  private pageObserver: IntersectionObserver | null = null;
+  private pdfRenderToken = 0;
+
   ngOnInit(): void {
-    const id = this.route.snapshot.paramMap.get('id');
+    // File id comes from navigation state so it never appears in the URL
+    const stateId = history.state?.[FileService.VIEWER_STATE_KEY];
+    const id = typeof stateId === 'string' && stateId ? stateId : null;
     if (!id) {
       this.router.navigate(['/shared-files']);
       return;
@@ -113,13 +138,25 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Fetch metadata first
+    // Metadata must be available before content renders (template and type detection depend on it)
     const cached = this.fileService.getFileById(id);
     if (cached) {
       this.file.set(cached);
+      this.loadContent(id);
+      return;
     }
 
-    this.loadContent(id);
+    this.fileService.fetchFileById(id).subscribe({
+      next: (fileItem) => {
+        this.file.set(fileItem);
+        this.loadContent(id);
+      },
+      error: () => {
+        this.isLoading.set(false);
+        this.errorMessage.set('File not found.');
+        this.router.navigate(['/shared-files']);
+      },
+    });
   }
 
   @HostListener('document:visibilitychange')
@@ -295,13 +332,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
     this.fileService.downloadFileContent(id).subscribe({
       next: async (blob) => {
-        // Also refresh file metadata if not cached
-        if (!this.file()) {
-          this.fileService.fetchFileById(id).subscribe({
-            next: (fileItem) => this.file.set(fileItem),
-          });
-        }
-
         // Check if file is a ZIP or folder archive
         const currentFile = this.file();
         const isZip =
@@ -321,7 +351,8 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
                   entries.push({
                     name,
                     relativePath,
-                    size: (fileObj as any)._data?.uncompressedSize || 0,
+                    // JSZip has no public size API; _data is internal, so guard for its absence
+                    size: Number((fileObj as any)._data?.uncompressedSize) || 0,
                     type: this.guessExtensionType(ext),
                     extension: ext.toUpperCase(),
                     zipObject: fileObj,
@@ -346,9 +377,7 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
         // If on mobile/touch device and file is PDF, use PDF.js canvas rendering
         const isPdf = currentFile?.type === 'PDF' || blob.type.includes('pdf') || currentFile?.name?.toLowerCase().endsWith('.pdf');
         if (this.isTouchDevice && isPdf) {
-          this.isPdfCanvasMode.set(true);
-          this.renderPdfViaCanvas(blob);
-          this.cdr.detectChanges();
+          this.renderPdfViaCanvas(blob, 'main');
           return;
         }
 
@@ -360,7 +389,9 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
       error: (err: HttpErrorResponse) => {
         this.isLoading.set(false);
         if (err.status === 403) {
-          this.errorMessage.set('Access denied. Your unlock token may have expired.');
+          // Token expired or rejected — forget it so the password prompt shows again
+          this.fileService.lockFile(id);
+          this.errorMessage.set('Your access session for this file has expired. Please go back and enter the file password again.');
         } else if (err.status === 404) {
           this.errorMessage.set('File not found.');
         } else if (err.status === 0) {
@@ -374,6 +405,8 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
   async openFolderFile(item: FolderFileItem): Promise<void> {
     this.isLoadingFolderFile.set(true);
+    // Reset any previous PDF canvas so non-PDF files inside the folder can display
+    this.clearPdfCanvas();
     this.activeFolderFile.set(item);
     if (this.rawActiveBlobUrl) {
       URL.revokeObjectURL(this.rawActiveBlobUrl);
@@ -384,19 +417,21 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
     const ext = item.extension.toLowerCase();
     try {
-      if (ext === 'pdf') {
+      if (item.size > MAX_ZIP_ENTRY_PREVIEW_BYTES) {
+        // Too large to decompress safely in the browser
+        this.activeFileType.set('unsupported');
+      } else if (ext === 'pdf') {
         const fileBlob = await item.zipObject.async('blob');
         const pdfBlob = new Blob([fileBlob], { type: 'application/pdf' });
-        const url = URL.createObjectURL(pdfBlob);
-        this.rawActiveBlobUrl = url;
 
         if (this.isTouchDevice) {
-          this.isPdfCanvasMode.set(true);
           this.activeFileType.set('pdf');
-          this.renderPdfViaCanvas(pdfBlob);
-          this.cdr.detectChanges();
+          this.renderPdfViaCanvas(pdfBlob, 'folder');
           return;
         }
+
+        const url = URL.createObjectURL(pdfBlob);
+        this.rawActiveBlobUrl = url;
 
         this.activeFileBlobUrl.set(
           this.sanitizer.bypassSecurityTrustResourceUrl(`${url}#toolbar=0&navpanes=0&scrollbar=1&view=FitH&zoom=page-width`)
@@ -426,83 +461,150 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     }
   }
 
-  async renderPdfViaCanvas(blob: Blob): Promise<void> {
-    this.isRenderingPdf.set(true);
-    this.cdr.detectChanges();
+  /**
+   * Renders a PDF into canvases with PDF.js (used on touch devices, where
+   * browsers can't display a blob PDF inside an iframe).
+   * Pages are rendered lazily as they scroll into view to keep memory low on phones.
+   */
+  async renderPdfViaCanvas(blob: Blob, target: 'main' | 'folder' = 'main'): Promise<void> {
+    this.clearPdfCanvas();
+    const token = this.pdfRenderToken;
 
-    // Give DOM a tick to guarantee #pdf-canvas-container is mounted
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    this.isPdfCanvasMode.set(true);
+    this.isRenderingPdf.set(true);
+    // Synchronously mount the canvas container before querying it
+    this.cdr.detectChanges();
 
     try {
       const pdfjs = (window as any).pdfjsLib;
       if (!pdfjs) {
-        console.warn('PDF.js not loaded on window, falling back to standard view');
-        this.isPdfCanvasMode.set(false);
-        this.fallbackToIframe(blob);
-        return;
+        throw new Error('PDF.js is not loaded');
       }
 
-      const arrayBuffer = await blob.arrayBuffer();
-      const loadingTask = pdfjs.getDocument({
-        data: arrayBuffer,
-        cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
-        cMapPacked: true,
-      });
-
-      const pdf = await loadingTask.promise;
       const container = document.getElementById('pdf-canvas-container');
       if (!container) {
-        console.warn('PDF canvas container element not found in DOM');
-        this.isPdfCanvasMode.set(false);
-        this.fallbackToIframe(blob);
+        throw new Error('PDF canvas container element not found in DOM');
+      }
+
+      const pdf = await pdfjs.getDocument({
+        data: await blob.arrayBuffer(),
+        cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+        cMapPacked: true,
+      }).promise;
+
+      // A newer render (or destroy) started while loading — drop this one
+      if (token !== this.pdfRenderToken) {
+        pdf.destroy();
         return;
       }
-      container.innerHTML = '';
+      this.pdfDoc = pdf;
 
+      const cssWidth = container.clientWidth || window.innerWidth - 32;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const renderPage = async (canvas: HTMLCanvasElement, pageNum: number) => {
+        if (token !== this.pdfRenderToken) return;
+        const page = await pdf.getPage(pageNum);
+        const base = page.getViewport({ scale: 1 });
+        let scale = (cssWidth * dpr) / base.width;
+        // iOS Safari refuses canvases above ~16.7M pixels
+        if (base.width * base.height * scale * scale > MAX_CANVAS_PIXELS) {
+          scale = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
+        }
+        const viewport = page.getViewport({ scale });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      };
+
+      this.pageObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const canvas = entry.target as HTMLCanvasElement;
+            this.pageObserver?.unobserve(canvas);
+            renderPage(canvas, Number(canvas.dataset['page'])).catch((err) =>
+              console.error(`Failed to render PDF page ${canvas.dataset['page']}`, err)
+            );
+          }
+        },
+        { rootMargin: '800px 0px' }
+      );
+
+      // Create sized placeholders for every page so scrolling/layout is stable
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
-        // Compute scale based on container/screen width for crystal-sharp mobile fit
-        const containerWidth = container.clientWidth || window.innerWidth - 32;
-        const unscaledViewport = page.getViewport({ scale: 1 });
-        const scale = Math.max(1, (containerWidth / unscaledViewport.width) * (window.devicePixelRatio || 1));
-        const viewport = page.getViewport({ scale });
+        if (token !== this.pdfRenderToken) return;
+        const base = page.getViewport({ scale: 1 });
 
         const canvas = document.createElement('canvas');
         canvas.className = 'pdf-page-canvas';
-        const context = canvas.getContext('2d');
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-        // Keep CSS width fitting screen
-        canvas.style.width = '100%';
-        canvas.style.height = 'auto';
-
+        canvas.dataset['page'] = String(pageNum);
+        canvas.style.aspectRatio = `${base.width} / ${base.height}`;
         container.appendChild(canvas);
 
-        const renderContext = {
-          canvasContext: context,
-          viewport: viewport,
-        };
-        await page.render(renderContext).promise;
+        if (pageNum === 1) {
+          // Render first page immediately so the user sees content right away
+          await renderPage(canvas, 1);
+          this.isRenderingPdf.set(false);
+          this.cdr.detectChanges();
+        } else {
+          this.pageObserver.observe(canvas);
+        }
       }
     } catch (err) {
-      console.error('Error rendering PDF with PDF.js:', err);
-      this.isPdfCanvasMode.set(false);
-      this.fallbackToIframe(blob);
+      console.error('Error rendering PDF with PDF.js, falling back to iframe:', err);
+      if (token === this.pdfRenderToken) {
+        this.clearPdfCanvas();
+        this.fallbackToIframe(blob, target);
+      }
     } finally {
-      this.isRenderingPdf.set(false);
-      this.cdr.detectChanges();
+      if (token === this.pdfRenderToken) {
+        this.isRenderingPdf.set(false);
+        this.cdr.detectChanges();
+      }
     }
   }
 
-  private fallbackToIframe(blob: Blob): void {
+  /** Cancels any in-progress PDF.js render and removes rendered canvases. */
+  private clearPdfCanvas(): void {
+    this.pdfRenderToken++;
+    this.pageObserver?.disconnect();
+    this.pageObserver = null;
+    if (this.pdfDoc) {
+      try {
+        this.pdfDoc.destroy();
+      } catch {
+        // ignore
+      }
+      this.pdfDoc = null;
+    }
+    const container = document.getElementById('pdf-canvas-container');
+    if (container) container.innerHTML = '';
+    this.isPdfCanvasMode.set(false);
+    this.isRenderingPdf.set(false);
+  }
+
+  private fallbackToIframe(blob: Blob, target: 'main' | 'folder' = 'main'): void {
+    this.isPdfCanvasMode.set(false);
     const url = URL.createObjectURL(blob);
-    this.rawBlobUrl = url;
-    const viewerUrl = `${url}#toolbar=0&navpanes=0&scrollbar=1&view=FitH&zoom=page-width`;
-    this.blobUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(viewerUrl));
+    const viewerUrl = this.sanitizer.bypassSecurityTrustResourceUrl(
+      `${url}#toolbar=0&navpanes=0&scrollbar=1&view=FitH&zoom=page-width`
+    );
+    if (target === 'folder') {
+      if (this.rawActiveBlobUrl) URL.revokeObjectURL(this.rawActiveBlobUrl);
+      this.rawActiveBlobUrl = url;
+      this.activeFileBlobUrl.set(viewerUrl);
+    } else {
+      if (this.rawBlobUrl) URL.revokeObjectURL(this.rawBlobUrl);
+      this.rawBlobUrl = url;
+      this.blobUrl.set(viewerUrl);
+    }
     this.cdr.detectChanges();
   }
 
   closeFolderFilePreview(): void {
+    this.clearPdfCanvas();
     if (this.rawActiveBlobUrl) {
       URL.revokeObjectURL(this.rawActiveBlobUrl);
       this.rawActiveBlobUrl = null;
@@ -540,6 +642,7 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.idleTimer);
+    this.clearPdfCanvas();
     if (this.rawBlobUrl) {
       URL.revokeObjectURL(this.rawBlobUrl);
     }

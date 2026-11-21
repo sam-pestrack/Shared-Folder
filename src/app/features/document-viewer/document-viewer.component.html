@@ -102,7 +102,7 @@
               }
             </div>
           </div>
-        } @else if (blobUrl() || (isFolder() && activeFolderFile())) {
+        } @else if (blobUrl() || isPdfCanvasMode() || (isFolder() && activeFolderFile())) {
           @if (isFolder() && activeFolderFile()) {
             <div class="folder-preview-topbar">
               <button type="button" class="back-to-folder-btn" (click)="closeFolderFilePreview()">
@@ -191,6 +191,7 @@
                     <div class="watermark-tile">
                       <span class="wm-title">Shared folder</span>
                       <span class="wm-company">Sotaico Pest Control</span>
+                      <span class="wm-identity">{{ watermarkIdentity() }}</span>
                     </div>
                   }
                 </div>
@@ -199,7 +200,6 @@
 
             <!-- Mobile / Touch PDF Canvas rendering -->
             <div
-              id="pdf-canvas-container"
               class="pdf-canvas-wrapper"
               [style.display]="isPdfCanvasMode() ? 'flex' : 'none'"
             >
@@ -209,6 +209,8 @@
                   <span>Rendering document...</span>
                 </div>
               }
+              <!-- Canvases are injected here by PDF.js (kept separate from Angular-managed nodes) -->
+              <div id="pdf-canvas-container" class="pdf-canvas-pages"></div>
             </div>
 
             @if (isFolder() && activeFolderFile()) {
