@@ -16,7 +16,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="SharedFolder" />
     <meta name="theme-color" content="#1a1d2e" />
-    <link rel="apple-touch-icon" href="icon-192.png" />
+    <!-- iOS fills transparent icon areas with black, so this icon has a white background -->
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2" />
     <script>
       // Capture the Android/Chrome install prompt early (it can fire before Angular boots).
       // InstallPromptComponent reads window.__installPromptEvent and shows our own banner.
