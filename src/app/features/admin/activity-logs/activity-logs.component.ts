@@ -3,7 +3,7 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuditLogService } from '../../../core/services/audit-log.service';
 import { FileService } from '../../../core/services/file.service';
-import { AuditLog, ActivityAction, AuditResult } from '../../../core/models/audit-log.model';
+import { AuditResult } from '../../../core/models/audit-log.model';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
 import { EmptyStateComponent } from '../../../shared/components/empty-state/empty-state.component';

@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FileService } from '../../../core/services/file.service';
@@ -10,7 +10,6 @@ import { FileItem, FileType, FileSortField, SortDirection } from '../../../core/
 import { ApiPagination } from '../../../core/models/audit-log.model';
 import { FilePasswordModalComponent } from '../file-password-modal/file-password-modal.component';
 import { ConfirmationDialogComponent } from '../../../shared/components/confirmation-dialog/confirmation-dialog.component';
-import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { FileIconComponent } from '../../../shared/components/file-icon/file-icon.component';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';

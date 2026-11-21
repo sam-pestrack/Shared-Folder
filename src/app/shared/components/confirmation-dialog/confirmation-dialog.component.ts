@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ModalComponent } from '../modal/modal.component';
-import { AppButtonComponent, ButtonVariant } from '../app-button/app-button.component';
+import { AppButtonComponent } from '../app-button/app-button.component';
 import { IconComponent } from '../icon/icon.component';
 
 @Component({

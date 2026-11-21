@@ -60,7 +60,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   readonly isScreenshotAttempted = signal(false);
   readonly isMouseOutside = signal(false);
   readonly isTouching = signal(false);
-  readonly isIdle = signal(false);
   readonly watermarkItems = Array(28).fill(0);
   /** Forensic watermark text: identifies who viewed the document and when (traces leaked screenshots). */
   readonly watermarkIdentity = computed(() => {
@@ -76,7 +75,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     return `${who} · ${when}`;
   });
 
-  private idleTimer: any = null;
   private readonly isTouchDevice =
     typeof window !== 'undefined' && ('ontouchstart' in window || (navigator?.maxTouchPoints ?? 0) > 0);
 
@@ -87,15 +85,7 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
       (this.isWindowBlurred() || this.isScreenshotAttempted() || (!this.isTouching() && this.isMouseOutside()))
   );
 
-  // Keep these for template compatibility
-  readonly currentPage = signal(1);
   readonly zoomLevel = signal(100);
-  readonly baseFontSize = computed(() => 14 * (this.zoomLevel() / 100));
-  readonly currentContent = computed(() => {
-    const f = this.file();
-    if (!f?.sampleContent?.length) return null;
-    return f.sampleContent;
-  });
 
   // Folder & ZIP state
   readonly isFolder = signal(false);
@@ -113,7 +103,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   readonly activeFileType = signal<'pdf' | 'image' | 'text' | 'unsupported'>('unsupported');
   readonly isPdfCanvasMode = signal(false);
   readonly isRenderingPdf = signal(false);
-  readonly isLoadingFolderFile = signal(false);
 
   private rawBlobUrl: string | null = null;
   private rawActiveBlobUrl: string | null = null;
@@ -274,14 +263,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     }
   }
 
-  resetIdleTimer(): void {
-    clearTimeout(this.idleTimer);
-    if (this.isIdle()) {
-      this.isIdle.set(false);
-      this.cdr.detectChanges();
-    }
-  }
-
   @HostListener('window:keyup', ['$event'])
   onKeyUp(event: KeyboardEvent): void {
     if (event.key === 'PrintScreen') {
@@ -404,7 +385,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   }
 
   async openFolderFile(item: FolderFileItem): Promise<void> {
-    this.isLoadingFolderFile.set(true);
     // Reset any previous PDF canvas so non-PDF files inside the folder can display
     this.clearPdfCanvas();
     this.activeFolderFile.set(item);
@@ -455,8 +435,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     } catch (err) {
       console.error('Failed to unpack folder file', err);
     } finally {
-      this.isLoadingFolderFile.set(false);
-      this.resetIdleTimer();
       this.cdr.detectChanges();
     }
   }
@@ -641,7 +619,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    clearTimeout(this.idleTimer);
     this.clearPdfCanvas();
     if (this.rawBlobUrl) {
       URL.revokeObjectURL(this.rawBlobUrl);
@@ -649,15 +626,6 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     if (this.rawActiveBlobUrl) {
       URL.revokeObjectURL(this.rawActiveBlobUrl);
     }
-  }
-
-  prevPage(): void {
-    if (this.currentPage() > 1) this.currentPage.update((p) => p - 1);
-  }
-
-  nextPage(): void {
-    const max = this.file()?.pageCount ?? 1;
-    if (this.currentPage() < max) this.currentPage.update((p) => p + 1);
   }
 
   zoomIn(): void {

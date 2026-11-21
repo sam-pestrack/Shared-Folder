@@ -3,7 +3,7 @@ import { Component, computed, inject, signal, OnInit } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { forkJoin, of } from 'rxjs';
+import { forkJoin } from 'rxjs';
 import JSZip from 'jszip';
 import { FileService, FileGrant } from '../../../core/services/file.service';
 import { UserService } from '../../../core/services/user.service';

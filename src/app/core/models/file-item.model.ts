@@ -30,11 +30,7 @@ export interface FileItem {
   createdAt: string;
   updatedAt: string;
   isProtected: boolean;
-  // mock-only fields kept for compatibility with existing viewers:
-  mockPassword?: string;
   description?: string;
-  pageCount?: number;
-  sampleContent?: string[];
 }
 
 /** Maps a backend file object to the frontend FileItem shape */
