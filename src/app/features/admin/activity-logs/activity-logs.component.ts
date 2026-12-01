@@ -48,6 +48,7 @@ export class ActivityLogsComponent implements OnInit {
     'REFRESH_TOKEN_REUSE',
     'FILE_ACCESSED',
     'FILE_UPLOADED',
+    'FILE_CONTENT_UPDATED',
     'FILE_DELETED',
     'FILE_METADATA_UPDATED',
     'FILE_PASSWORD_VERIFIED',

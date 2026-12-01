@@ -1,15 +1,24 @@
 import { Component, OnInit, OnDestroy, HostListener, computed, inject, signal, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer, SafeResourceUrl, SafeUrl } from '@angular/platform-browser';
 import { HttpErrorResponse } from '@angular/common/http';
 import JSZip from 'jszip';
+import {
+  OfficePreviewData,
+  parseDocxPreview,
+  parseXlsxPreview,
+  parsePptxPreview,
+} from './office-preview.util';
 import { FileService } from '../../core/services/file.service';
 import { AuthService } from '../../core/services/auth.service';
-import { FileItem } from '../../core/models/file-item.model';
+import { ToastService } from '../../core/services/toast.service';
+import { FileItem, FileType } from '../../core/models/file-item.model';
 import { FileIconComponent } from '../../shared/components/file-icon/file-icon.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { IconComponent } from '../../shared/components/icon/icon.component';
+import { ModalComponent } from '../../shared/components/modal/modal.component';
+import { AppButtonComponent } from '../../shared/components/app-button/app-button.component';
 import { FileSizePipe } from '../../shared/pipes/file-size.pipe';
 
 /** Max canvas area in pixels; iOS Safari fails to draw larger canvases. */
@@ -17,6 +26,8 @@ const MAX_CANVAS_PIXELS = 16_000_000;
 
 /** Largest single ZIP entry we will decompress in the browser (guards against zip bombs / OOM on phones). */
 const MAX_ZIP_ENTRY_PREVIEW_BYTES = 50 * 1024 * 1024;
+const MAX_UPLOAD_SIZE_MB = 50;
+const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
 
 export interface FolderFileItem {
   name: string;
@@ -36,6 +47,8 @@ export interface FolderFileItem {
     FileIconComponent,
     StatusBadgeComponent,
     IconComponent,
+    ModalComponent,
+    AppButtonComponent,
     DatePipe,
     FileSizePipe,
   ],
@@ -45,15 +58,19 @@ export interface FolderFileItem {
 export class DocumentViewerComponent implements OnInit, OnDestroy {
   private readonly fileService = inject(FileService);
   private readonly authService = inject(AuthService);
+  private readonly toastService = inject(ToastService);
   private readonly router = inject(Router);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly cdr = inject(ChangeDetectorRef);
+
+  readonly maxSizeMb = MAX_UPLOAD_SIZE_MB;
 
   readonly file = signal<FileItem | null>(null);
   readonly isLoading = signal(true);
   readonly errorMessage = signal('');
   readonly blobUrl = signal<SafeResourceUrl | null>(null);
 
+  readonly isAdmin = this.authService.isAdmin;
   readonly isViewer = this.authService.isViewer;
   readonly currentUser = this.authService.currentUser;
   readonly isWindowBlurred = signal(false);
@@ -100,12 +117,35 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   readonly activeFolderFile = signal<FolderFileItem | null>(null);
   readonly activeFileBlobUrl = signal<SafeResourceUrl | null>(null);
   readonly activeFileText = signal<string | null>(null);
-  readonly activeFileType = signal<'pdf' | 'image' | 'text' | 'unsupported'>('unsupported');
+  readonly activeFileType = signal<'pdf' | 'image' | 'text' | 'office' | 'unsupported'>('unsupported');
+  readonly officePreview = signal<OfficePreviewData | null>(null);
+  readonly activeSheetIndex = signal(0);
+  readonly isParsingOffice = signal(false);
   readonly isPdfCanvasMode = signal(false);
   readonly isRenderingPdf = signal(false);
 
+  // Folder upload modal state (ADMIN only)
+  readonly showUploadModal = signal(false);
+  readonly uploadMode = signal<'file' | 'folder'>('file');
+  readonly selectedUploadFiles = signal<File[]>([]);
+  readonly selectedFolderFiles = signal<File[]>([]);
+  readonly uploadFolderName = signal('');
+  readonly isUploading = signal(false);
+  readonly isZipping = signal(false);
+  readonly uploadSizeError = signal('');
+  isDragOver = false;
+  readonly totalSelectedFilesSize = computed(() =>
+    this.selectedUploadFiles().reduce((acc, f) => acc + f.size, 0)
+  );
+  readonly totalFolderSize = computed(() =>
+    this.selectedFolderFiles().reduce((acc, f) => acc + f.size, 0)
+  );
+
+  private rawZipBlob: Blob | null = null;
   private rawBlobUrl: string | null = null;
   private rawActiveBlobUrl: string | null = null;
+  private officeObjectUrls: string[] = [];
+  private readonly safeOfficeUrlCache = new Map<string, SafeUrl>();
 
   // PDF.js canvas rendering state
   private pdfDoc: any = null;
@@ -321,33 +361,31 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
           blob.type.includes('zip');
 
         if (isZip) {
-          try {
-            const zip = await JSZip.loadAsync(blob);
-            const entries: FolderFileItem[] = [];
-            zip.forEach((relativePath, fileObj) => {
-              if (!fileObj.dir) {
-                const name = relativePath.split('/').pop() || relativePath;
-                if (!relativePath.includes('__MACOSX') && !name.startsWith('.')) {
-                  const ext = name.split('.').pop()?.toLowerCase() || '';
-                  entries.push({
-                    name,
-                    relativePath,
-                    // JSZip has no public size API; _data is internal, so guard for its absence
-                    size: Number((fileObj as any)._data?.uncompressedSize) || 0,
-                    type: this.guessExtensionType(ext),
-                    extension: ext.toUpperCase(),
-                    zipObject: fileObj,
-                  });
-                }
-              }
-            });
-            this.folderFiles.set(entries);
-            this.isFolder.set(true);
+          const parsed = await this.parseFolderZip(blob);
+          if (parsed) {
+            this.rawZipBlob = blob;
             this.isLoading.set(false);
             this.cdr.detectChanges();
             return;
-          } catch (zipErr) {
-            console.warn('Could not parse as ZIP archive; rendering as standard file', zipErr);
+          }
+        }
+
+        const extFromName = currentFile?.name?.split('.').pop()?.toLowerCase() || '';
+        const officeExt =
+          currentFile?.type === 'DOCX' || extFromName === 'docx'
+            ? 'docx'
+            : currentFile?.type === 'XLSX' || extFromName === 'xlsx'
+              ? 'xlsx'
+              : currentFile?.type === 'PPTX' || extFromName === 'pptx'
+                ? 'pptx'
+                : null;
+
+        if (officeExt) {
+          const ok = await this.loadOfficePreview(blob, officeExt);
+          if (ok) {
+            this.isLoading.set(false);
+            this.cdr.detectChanges();
+            return;
           }
         }
 
@@ -385,8 +423,9 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
   }
 
   async openFolderFile(item: FolderFileItem): Promise<void> {
-    // Reset any previous PDF canvas so non-PDF files inside the folder can display
+    // Reset any previous PDF canvas or Office preview so files inside the folder render cleanly
     this.clearPdfCanvas();
+    this.clearOfficePreview();
     this.activeFolderFile.set(item);
     if (this.rawActiveBlobUrl) {
       URL.revokeObjectURL(this.rawActiveBlobUrl);
@@ -429,12 +468,19 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
         const text = await item.zipObject.async('text');
         this.activeFileText.set(text);
         this.activeFileType.set('text');
+      } else if (['docx', 'xlsx', 'pptx'].includes(ext)) {
+        this.isParsingOffice.set(true);
+        const fileBlob = await item.zipObject.async('blob');
+        const ok = await this.loadOfficePreview(fileBlob, ext);
+        this.activeFileType.set(ok ? 'office' : 'unsupported');
       } else {
         this.activeFileType.set('unsupported');
       }
     } catch (err) {
       console.error('Failed to unpack folder file', err);
+      this.activeFileType.set('unsupported');
     } finally {
+      this.isParsingOffice.set(false);
       this.cdr.detectChanges();
     }
   }
@@ -583,6 +629,7 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
   closeFolderFilePreview(): void {
     this.clearPdfCanvas();
+    this.clearOfficePreview();
     if (this.rawActiveBlobUrl) {
       URL.revokeObjectURL(this.rawActiveBlobUrl);
       this.rawActiveBlobUrl = null;
@@ -593,9 +640,255 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  private async loadOfficePreview(blob: Blob, ext: string): Promise<boolean> {
+    this.clearOfficePreview();
+    try {
+      let data: OfficePreviewData;
+      if (ext === 'docx') {
+        data = await parseDocxPreview(blob);
+      } else if (ext === 'xlsx') {
+        data = await parseXlsxPreview(blob);
+      } else if (ext === 'pptx') {
+        data = await parsePptxPreview(blob);
+      } else {
+        return false;
+      }
+
+      if ('objectUrls' in data) {
+        this.officeObjectUrls = data.objectUrls;
+        for (const u of data.objectUrls) {
+          this.safeOfficeUrlCache.set(u, this.sanitizer.bypassSecurityTrustUrl(u));
+        }
+      }
+      this.officePreview.set(data);
+      this.activeSheetIndex.set(0);
+      return true;
+    } catch (err) {
+      console.warn('Could not parse Office document for preview', err);
+      return false;
+    }
+  }
+
+  getSafeOfficeUrl(rawUrl: string): SafeUrl {
+    return this.safeOfficeUrlCache.get(rawUrl) ?? this.sanitizer.bypassSecurityTrustUrl(rawUrl);
+  }
+
+  private clearOfficePreview(): void {
+    for (const url of this.officeObjectUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.officeObjectUrls = [];
+    this.safeOfficeUrlCache.clear();
+    this.officePreview.set(null);
+    this.activeSheetIndex.set(0);
+  }
+
   onFolderSearch(event: Event): void {
     const val = (event.target as HTMLInputElement).value || '';
     this.folderSearch.set(val);
+  }
+
+  private async parseFolderZip(blob: Blob): Promise<boolean> {
+    try {
+      const zip = await JSZip.loadAsync(blob);
+      const entries: FolderFileItem[] = [];
+      zip.forEach((relativePath, fileObj) => {
+        if (!fileObj.dir) {
+          const name = relativePath.split('/').pop() || relativePath;
+          if (!relativePath.includes('__MACOSX') && !name.startsWith('.')) {
+            const ext = name.split('.').pop()?.toLowerCase() || '';
+            entries.push({
+              name,
+              relativePath,
+              // JSZip has no public size API; _data is internal, so guard for its absence
+              size: Number((fileObj as any)._data?.uncompressedSize) || 0,
+              type: this.guessExtensionType(ext),
+              extension: ext.toUpperCase(),
+              zipObject: fileObj,
+            });
+          }
+        }
+      });
+      this.folderFiles.set(entries);
+      this.isFolder.set(true);
+      return true;
+    } catch (zipErr) {
+      console.warn('Could not parse as ZIP archive; rendering as standard file', zipErr);
+      return false;
+    }
+  }
+
+  openFolderUploadModal(): void {
+    if (!this.isAdmin()) return;
+    this.uploadMode.set('file');
+    this.selectedUploadFiles.set([]);
+    this.selectedFolderFiles.set([]);
+    this.uploadFolderName.set('');
+    this.uploadSizeError.set('');
+    this.isDragOver = false;
+    this.isUploading.set(false);
+    this.isZipping.set(false);
+    this.showUploadModal.set(true);
+  }
+
+  closeFolderUploadModal(): void {
+    if (this.isUploading()) return;
+    this.showUploadModal.set(false);
+  }
+
+  setUploadMode(mode: 'file' | 'folder'): void {
+    this.uploadMode.set(mode);
+    this.uploadSizeError.set('');
+  }
+
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver = true;
+  }
+
+  onDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver = false;
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (files.length) {
+      this.validateAndSetUploadFiles(files);
+    }
+  }
+
+  onUploadFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (files.length) {
+      this.validateAndSetUploadFiles(files);
+    }
+  }
+
+  private validateAndSetUploadFiles(files: File[]): void {
+    this.uploadSizeError.set('');
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+    if (totalSize > MAX_UPLOAD_SIZE_BYTES) {
+      this.uploadSizeError.set(`Selected file(s) exceed the limit of ${MAX_UPLOAD_SIZE_MB} MB.`);
+      return;
+    }
+    this.selectedUploadFiles.set(files);
+  }
+
+  removeSelectedUploadFiles(): void {
+    this.selectedUploadFiles.set([]);
+    this.uploadSizeError.set('');
+  }
+
+  onUploadFolderSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+
+    this.uploadSizeError.set('');
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+    if (totalSize > MAX_UPLOAD_SIZE_BYTES) {
+      this.uploadSizeError.set(
+        `Folder size (${(totalSize / (1024 * 1024)).toFixed(1)} MB) exceeds the maximum limit of ${MAX_UPLOAD_SIZE_MB} MB.`
+      );
+      return;
+    }
+
+    const firstRel = (files[0] as any).webkitRelativePath || '';
+    const detectedName = firstRel.split('/')[0] || 'Subfolder';
+    this.uploadFolderName.set(detectedName);
+    this.selectedFolderFiles.set(files);
+  }
+
+  removeSelectedFolder(): void {
+    this.selectedFolderFiles.set([]);
+    this.uploadFolderName.set('');
+    this.uploadSizeError.set('');
+  }
+
+  guessUploadFileType(fileName: string): FileType {
+    const ext = fileName.split('.').pop()?.toUpperCase() || '';
+    const knownTypes: FileType[] = ['PDF', 'DOCX', 'XLSX', 'PPTX', 'TXT', 'ZIP'];
+    return (knownTypes.find((t) => t === ext) as FileType) || 'PDF';
+  }
+
+  async onUploadIntoFolder(): Promise<void> {
+    const currentFile = this.file();
+    if (!currentFile || !this.rawZipBlob || this.isUploading()) return;
+
+    if (this.uploadMode() === 'file' && this.selectedUploadFiles().length === 0) return;
+    if (this.uploadMode() === 'folder' && this.selectedFolderFiles().length === 0) return;
+
+    this.uploadSizeError.set('');
+    this.isUploading.set(true);
+    this.isZipping.set(true);
+
+    try {
+      const nextZip = await JSZip.loadAsync(this.rawZipBlob);
+
+      if (this.uploadMode() === 'folder') {
+        const cleanFolderName = this.uploadFolderName().trim() || 'Subfolder';
+        for (const f of this.selectedFolderFiles()) {
+          const relPath = (f as any).webkitRelativePath || f.name;
+          const slashIdx = relPath.indexOf('/');
+          const innerPath = slashIdx >= 0 ? relPath.slice(slashIdx + 1) : relPath;
+          const targetPath = `${cleanFolderName}/${innerPath}`;
+          nextZip.file(targetPath, f);
+        }
+      } else {
+        for (const f of this.selectedUploadFiles()) {
+          nextZip.file(f.name, f);
+        }
+      }
+
+      const zipBlob = await nextZip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 },
+      });
+
+      if (zipBlob.size > MAX_UPLOAD_SIZE_BYTES) {
+        this.isUploading.set(false);
+        this.isZipping.set(false);
+        this.uploadSizeError.set(
+          `Updated folder archive (${(zipBlob.size / (1024 * 1024)).toFixed(1)} MB) exceeds the maximum limit of ${MAX_UPLOAD_SIZE_MB} MB.`
+        );
+        return;
+      }
+
+      const archiveName = currentFile.name.toLowerCase().endsWith('.zip')
+        ? currentFile.name
+        : `${currentFile.name}.zip`;
+      const zipFile = new File([zipBlob], archiveName, { type: 'application/zip' });
+      this.isZipping.set(false);
+
+      this.fileService.updateFileContent(currentFile.id, zipFile).subscribe({
+        next: async (updatedFile) => {
+          this.rawZipBlob = zipBlob;
+          await this.parseFolderZip(zipBlob);
+          this.file.set(updatedFile);
+          this.isUploading.set(false);
+          this.showUploadModal.set(false);
+          this.toastService.success(
+            'Added inside folder and protected with its existing password.',
+            'Upload Successful'
+          );
+          this.cdr.detectChanges();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.isUploading.set(false);
+          this.isZipping.set(false);
+          const msg = err.error?.message || 'Failed to upload into folder.';
+          this.toastService.error(msg, 'Upload Error');
+          console.error(err);
+        },
+      });
+    } catch (err) {
+      this.isUploading.set(false);
+      this.isZipping.set(false);
+      this.toastService.error('Failed to package files into folder.', 'Upload Error');
+      console.error(err);
+    }
   }
 
   private guessExtensionType(ext: string): string {
@@ -620,6 +913,7 @@ export class DocumentViewerComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.clearPdfCanvas();
+    this.clearOfficePreview();
     if (this.rawBlobUrl) {
       URL.revokeObjectURL(this.rawBlobUrl);
     }

@@ -226,11 +226,29 @@ export class FileService {
       );
   }
 
-  // ─── Update (rename) ──────────────────────────────────────────────────────
+  // ─── Update (rename / content) ────────────────────────────────────────────
 
   public updateFile(id: string, updates: { name: string; description?: string | null }): Observable<FileItem> {
     return this.http
       .patch<FileResponse>(`${this.apiUrl}/files/${id}`, updates, { withCredentials: true })
+      .pipe(
+        tap((res) => {
+          const updated = mapApiFile(res.data.file);
+          this.filesSignal.update((current) =>
+            current.map((f) => (f.id === id ? updated : f))
+          );
+        }),
+        map((res) => mapApiFile(res.data.file)),
+        catchError((err) => throwError(() => err))
+      );
+  }
+
+  public updateFileContent(id: string, file: File): Observable<FileItem> {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    return this.http
+      .put<FileResponse>(`${this.apiUrl}/files/${id}/content`, formData, { withCredentials: true })
       .pipe(
         tap((res) => {
           const updated = mapApiFile(res.data.file);

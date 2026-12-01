@@ -67,15 +67,23 @@
                 </div>
               </div>
 
-              <div class="folder-search-wrap">
-                <app-icon name="search" [size]="15" class="folder-search-icon"></app-icon>
-                <input
-                  type="text"
-                  class="folder-search-input"
-                  placeholder="Search files inside this folder..."
-                  [value]="folderSearch()"
-                  (input)="onFolderSearch($event)"
-                />
+              <div class="folder-header-actions">
+                <div class="folder-search-wrap">
+                  <app-icon name="search" [size]="15" class="folder-search-icon"></app-icon>
+                  <input
+                    type="text"
+                    class="folder-search-input"
+                    placeholder="Search files inside this folder..."
+                    [value]="folderSearch()"
+                    (input)="onFolderSearch($event)"
+                  />
+                </div>
+                @if (isAdmin()) {
+                  <app-button variant="primary" size="sm" (btnClick)="openFolderUploadModal()">
+                    <app-icon name="upload" [size]="15"></app-icon>
+                    Upload
+                  </app-button>
+                }
               </div>
             </div>
 
@@ -85,8 +93,13 @@
                   <div class="file-left">
                     <app-file-icon [type]="item.extension" size="sm"></app-file-icon>
                     <div class="file-info-col">
-                      <span class="file-title" [title]="item.name">{{ item.name }}</span>
-                      <span class="file-sub">{{ item.size | number }} bytes · {{ item.extension }}</span>
+                      <span class="file-title" [title]="item.relativePath">{{ item.name }}</span>
+                      <span class="file-sub">
+                        @if (item.relativePath.includes('/')) {
+                          {{ item.relativePath.slice(0, item.relativePath.lastIndexOf('/')) }} ·
+                        }
+                        {{ item.size | number }} bytes · {{ item.extension }}
+                      </span>
                     </div>
                   </div>
                   <button type="button" class="view-item-btn">
@@ -97,12 +110,18 @@
               } @empty {
                 <div class="folder-empty-state">
                   <app-icon name="info" [size]="24"></app-icon>
-                  <p>No matching files found in this folder</p>
+                  <p>{{ folderSearch().trim() ? 'No matching files found in this folder' : 'No files inside this folder yet' }}</p>
+                  @if (isAdmin() && !folderSearch().trim()) {
+                    <app-button variant="primary" size="sm" (btnClick)="openFolderUploadModal()">
+                      <app-icon name="upload" [size]="15"></app-icon>
+                      Upload File or Folder
+                    </app-button>
+                  }
                 </div>
               }
             </div>
           </div>
-        } @else if (blobUrl() || isPdfCanvasMode() || (isFolder() && activeFolderFile())) {
+        } @else if (blobUrl() || isPdfCanvasMode() || officePreview() || (isFolder() && activeFolderFile())) {
           @if (isFolder() && activeFolderFile()) {
             <div class="folder-preview-topbar">
               <button type="button" class="back-to-folder-btn" (click)="closeFolderFilePreview()">
@@ -241,6 +260,13 @@
                     [style.zoom]="zoomLevel() !== 100 ? (zoomLevel() / 100) : null"
                   >{{ activeFileText() }}</pre>
                 </div>
+              } @else if (isParsingOffice()) {
+                <div class="viewer-loading-state">
+                  <app-icon name="refresh-cw" [size]="28"></app-icon>
+                  <p>Rendering document preview...</p>
+                </div>
+              } @else if (activeFileType() === 'office' && officePreview()) {
+                <ng-container *ngTemplateOutlet="officePreviewTpl"></ng-container>
               } @else {
                 <div class="unsupported-viewer-box">
                   <app-file-icon [type]="activeFolderFile()!.extension" size="lg"></app-file-icon>
@@ -250,6 +276,8 @@
                   </p>
                 </div>
               }
+            } @else if (officePreview()) {
+              <ng-container *ngTemplateOutlet="officePreviewTpl"></ng-container>
             } @else {
               @if (!isPdfCanvasMode()) {
                 <iframe
@@ -262,6 +290,160 @@
               }
             }
           </div>
+
+          <!-- Shared Office Document Preview Template (DOCX / XLSX / PPTX) -->
+          <ng-template #docxParagraphTpl let-p="p">
+            @switch (p.tag) {
+              @case ('h1') {
+                <h1 class="office-h1" dir="auto" [style.text-align]="p.align || null">
+                  <ng-container *ngTemplateOutlet="docxRunsTpl; context: { runs: p.runs }"></ng-container>
+                </h1>
+              }
+              @case ('h2') {
+                <h2 class="office-h2" dir="auto" [style.text-align]="p.align || null">
+                  <ng-container *ngTemplateOutlet="docxRunsTpl; context: { runs: p.runs }"></ng-container>
+                </h2>
+              }
+              @case ('h3') {
+                <h3 class="office-h3" dir="auto" [style.text-align]="p.align || null">
+                  <ng-container *ngTemplateOutlet="docxRunsTpl; context: { runs: p.runs }"></ng-container>
+                </h3>
+              }
+              @case ('li') {
+                <div class="office-li" [class.ordered]="p.listOrdered" dir="auto" [style.text-align]="p.align || null">
+                  <span class="office-li-marker">{{ p.listOrdered ? '•' : '•' }}</span>
+                  <div class="office-li-body">
+                    <ng-container *ngTemplateOutlet="docxRunsTpl; context: { runs: p.runs }"></ng-container>
+                  </div>
+                </div>
+              }
+              @default {
+                <p class="office-p" dir="auto" [style.text-align]="p.align || null">
+                  @if (p.runs.length > 0) {
+                    <ng-container *ngTemplateOutlet="docxRunsTpl; context: { runs: p.runs }"></ng-container>
+                  } @else {
+                    <span>&nbsp;</span>
+                  }
+                </p>
+              }
+            }
+          </ng-template>
+
+          <ng-template #docxRunsTpl let-runs="runs">
+            @for (run of runs; track $index) {
+              @if (run.isBreak) {
+                <br />
+              } @else if (run.imageUrl) {
+                <img [src]="getSafeOfficeUrl(run.imageUrl)" alt="Embedded document image" class="office-inline-img" />
+              } @else {
+                <span
+                  [class.office-bold]="run.bold"
+                  [class.office-italic]="run.italic"
+                  [class.office-underline]="run.underline"
+                  [class.office-strike]="run.strike"
+                  [style.color]="run.color || null"
+                  [style.font-size.pt]="run.fontSizePt || null"
+                >{{ run.text }}</span>
+              }
+            }
+          </ng-template>
+
+          <ng-template #officePreviewTpl>
+            @if (officePreview(); as doc) {
+              <div
+                class="office-preview-container"
+                [class.blurred]="isObscured()"
+                [style.zoom]="zoomLevel() !== 100 ? (zoomLevel() / 100) : null"
+              >
+                @if (doc.type === 'docx') {
+                  <div class="office-doc-page">
+                    @for (block of doc.blocks; track $index) {
+                      @if (block.kind === 'paragraph') {
+                        <ng-container *ngTemplateOutlet="docxParagraphTpl; context: { p: block }"></ng-container>
+                      } @else if (block.kind === 'table') {
+                        <div class="office-table-wrap">
+                          <table class="office-table">
+                            <tbody>
+                              @for (row of block.rows; track $index) {
+                                <tr>
+                                  @for (cell of row; track $index) {
+                                    <td [attr.colspan]="cell.colspan > 1 ? cell.colspan : null">
+                                      @for (cp of cell.paragraphs; track $index) {
+                                        <ng-container *ngTemplateOutlet="docxParagraphTpl; context: { p: cp }"></ng-container>
+                                      }
+                                    </td>
+                                  }
+                                </tr>
+                              }
+                            </tbody>
+                          </table>
+                        </div>
+                      }
+                    } @empty {
+                      <p class="office-empty-note">This Word document contains no readable text content.</p>
+                    }
+                  </div>
+                } @else if (doc.type === 'xlsx') {
+                  <div class="office-xlsx-wrap">
+                    @if (doc.sheets.length > 1) {
+                      <div class="office-xlsx-tabs">
+                        @for (sheet of doc.sheets; track $index) {
+                          <button
+                            type="button"
+                            class="office-sheet-tab"
+                            [class.active]="activeSheetIndex() === $index"
+                            (click)="activeSheetIndex.set($index)"
+                          >
+                            {{ sheet.name }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    @if (doc.sheets[activeSheetIndex()]; as activeSheet) {
+                      <div class="office-table-wrap">
+                        <table class="office-xlsx-table">
+                          <tbody>
+                            @for (row of activeSheet.rows; track $index; let rowIdx = $index) {
+                              <tr [class.xlsx-header-row]="rowIdx === 0">
+                                @for (cell of row; track $index) {
+                                  <td dir="auto">{{ cell }}</td>
+                                }
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                      @if (activeSheet.truncated) {
+                        <p class="office-truncated-note">Showing the first 500 rows of this worksheet.</p>
+                      }
+                    } @else {
+                      <p class="office-empty-note">This workbook contains no visible worksheets.</p>
+                    }
+                  </div>
+                } @else if (doc.type === 'pptx') {
+                  <div class="office-pptx-wrap">
+                    @for (slide of doc.slides; track slide.number) {
+                      <div class="office-slide-card">
+                        <div class="office-slide-badge">Slide {{ slide.number }}</div>
+                        @for (para of slide.paragraphs; track $index) {
+                          <p class="office-p" dir="auto">{{ para }}</p>
+                        }
+                        @if (slide.imageUrls.length > 0) {
+                          <div class="office-slide-images">
+                            @for (imgUrl of slide.imageUrls; track $index) {
+                              <img [src]="getSafeOfficeUrl(imgUrl)" alt="Slide image" class="office-inline-img" />
+                            }
+                          </div>
+                        }
+                      </div>
+                    } @empty {
+                      <p class="office-empty-note">This presentation contains no slides.</p>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </ng-template>
         }
       </div>
 
@@ -300,6 +482,144 @@
       </div>
     </div>
   </div>
+
+  <!-- Upload Inside Folder Modal (ADMIN only) -->
+  @if (isAdmin() && isFolder()) {
+    <app-modal
+      [isOpen]="showUploadModal()"
+      [title]="uploadMode() === 'folder' ? 'Upload Folder Inside ' + file()!.name : 'Upload File Inside ' + file()!.name"
+      subtitle="Uploaded items are secured with this folder's existing password and viewer permissions."
+      size="md"
+      (closed)="closeFolderUploadModal()"
+    >
+      <div class="upload-mode-selector">
+        <button
+          type="button"
+          class="mode-pill"
+          [class.active]="uploadMode() === 'file'"
+          (click)="setUploadMode('file')"
+        >
+          <app-icon name="file-text" [size]="15"></app-icon>
+          <span>File(s)</span>
+        </button>
+        <button
+          type="button"
+          class="mode-pill"
+          [class.active]="uploadMode() === 'folder'"
+          (click)="setUploadMode('folder')"
+        >
+          <app-icon name="folder" [size]="15"></app-icon>
+          <span>Complete Folder</span>
+        </button>
+      </div>
+
+      @if (uploadMode() === 'file') {
+        <div
+          [class]="'drop-zone' + (isDragOver ? ' drag-over' : '') + (selectedUploadFiles().length ? ' has-file' : '')"
+          (dragover)="onDragOver($event)"
+          (dragleave)="isDragOver = false"
+          (drop)="onDrop($event)"
+          (click)="folderSingleFileInput.click()"
+        >
+          <input #folderSingleFileInput type="file" hidden multiple (change)="onUploadFilesSelected($event)" />
+          @if (selectedUploadFiles().length) {
+            <div class="selected-file-preview">
+              @if (selectedUploadFiles().length === 1) {
+                <app-file-icon [type]="guessUploadFileType(selectedUploadFiles()[0].name)" size="md"></app-file-icon>
+                <div class="preview-info">
+                  <span class="preview-name">{{ selectedUploadFiles()[0].name }}</span>
+                  <span class="preview-size">{{ selectedUploadFiles()[0].size | fileSize }}</span>
+                </div>
+              } @else {
+                <div class="folder-badge-icon">
+                  <app-icon name="file-text" [size]="22"></app-icon>
+                </div>
+                <div class="preview-info">
+                  <span class="preview-name">{{ selectedUploadFiles().length }} files selected</span>
+                  <span class="preview-size">{{ totalSelectedFilesSize() | fileSize }}</span>
+                </div>
+              }
+              <button type="button" class="remove-file-btn" (click)="$event.stopPropagation(); removeSelectedUploadFiles()">
+                <app-icon name="x" [size]="16"></app-icon>
+              </button>
+            </div>
+          } @else {
+            <div class="drop-placeholder">
+              <app-icon name="upload" [size]="28" [strokeWidth]="1.5"></app-icon>
+              <p class="drop-main">Drag & drop file(s) here or <span class="browse-link">browse</span></p>
+              <p class="drop-sub">Added directly inside this folder · Max total archive size {{ maxSizeMb }} MB</p>
+            </div>
+          }
+        </div>
+      } @else {
+        <div
+          [class]="'drop-zone folder-mode-zone' + (selectedFolderFiles().length ? ' has-file' : '')"
+          (click)="folderSubdirInput.click()"
+        >
+          <input #folderSubdirInput type="file" hidden webkitdirectory directory multiple (change)="onUploadFolderSelected($event)" />
+          @if (selectedFolderFiles().length) {
+            <div class="selected-file-preview">
+              <div class="folder-badge-icon">
+                <app-icon name="folder" [size]="24"></app-icon>
+              </div>
+              <div class="preview-info">
+                <span class="preview-name">{{ uploadFolderName() }}</span>
+                <span class="preview-size">{{ selectedFolderFiles().length }} file(s) inside folder · {{ totalFolderSize() | fileSize }}</span>
+              </div>
+              <button type="button" class="remove-file-btn" (click)="$event.stopPropagation(); removeSelectedFolder()">
+                <app-icon name="x" [size]="16"></app-icon>
+              </button>
+            </div>
+          } @else {
+            <div class="drop-placeholder">
+              <app-icon name="folder" [size]="32" [strokeWidth]="1.5"></app-icon>
+              <p class="drop-main">Click here to choose a <span class="browse-link">folder</span> from your device</p>
+              <p class="drop-sub">All files inside will be added to this protected folder</p>
+            </div>
+          }
+        </div>
+
+        @if (selectedFolderFiles().length) {
+          <div class="form-group folder-name-field">
+            <label for="subfolder-title-input">Folder Name</label>
+            <input
+              id="subfolder-title-input"
+              type="text"
+              class="form-control"
+              [value]="uploadFolderName()"
+              (input)="uploadFolderName.set($any($event.target).value)"
+              placeholder="Enter folder name..."
+            />
+          </div>
+        }
+      }
+
+      @if (uploadSizeError()) {
+        <div class="upload-error-msg" role="alert">
+          <app-icon name="alert-circle" [size]="14"></app-icon>
+          {{ uploadSizeError() }}
+        </div>
+      }
+
+      <p class="folder-upload-security-note">
+        <app-icon name="shield-check" [size]="14"></app-icon>
+        Viewers who unlock "{{ file()!.name }}" with its password will immediately see these new items.
+      </p>
+
+      <div modal-footer>
+        <app-button variant="secondary" [disabled]="isUploading()" (btnClick)="closeFolderUploadModal()">Cancel</app-button>
+        <app-button
+          variant="primary"
+          [loading]="isUploading()"
+          [disabled]="(uploadMode() === 'file' ? !selectedUploadFiles().length : !selectedFolderFiles().length) || !!uploadSizeError() || isUploading()"
+          (btnClick)="onUploadIntoFolder()"
+        >
+          <app-icon name="upload" [size]="16"></app-icon>
+          {{ isZipping() ? 'Updating Folder...' : (uploadMode() === 'folder' ? 'Upload Folder' : 'Upload File') }}
+        </app-button>
+      </div>
+    </app-modal>
+  }
 } @else {
   <div class="not-found-state">
     <app-icon name="alert-circle" [size]="40"></app-icon>
